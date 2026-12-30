@@ -8,74 +8,99 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Rutas">
-<meta name="theme-color" content="#17191b">
+<meta name="theme-color" content="#141518">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.css">
 <style>
-:root{color-scheme:dark;--bg:#17191b;--card:#24272a;--ink:#f6f5f2;--soft:#b4b7b9;--red:#ff5a40;--plan:#6fc3ff;--top:env(safe-area-inset-top,0px);--bot:env(safe-area-inset-bottom,0px)}
+:root{color-scheme:dark;--bg:#141518;--card:#212328;--up:#30333a;--ink:#f7f5f1;--soft:#b2b4bb;--red:#ff5a40;--plan:#6fc3ff;--ok:#5fd68b;--top:env(safe-area-inset-top,0px);--bot:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.45 ui-rounded,-apple-system,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
 [hidden]{display:none!important}
-h1{font-size:32px;line-height:1.05;margin:0 0 6px}h2{font-size:20px;margin:28px 0 10px}p{margin:0 0 12px}
-button,.btn{font:inherit;font-weight:700;color:var(--ink);background:var(--card);border:0;border-radius:14px;min-height:48px;padding:10px 16px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
-button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid var(--plan);outline-offset:2px}
+h1{font-size:36px;line-height:1.05;margin:0 0 8px;letter-spacing:-.02em}h2{font-size:21px;margin:32px 0 12px}p{margin:0 0 12px}
+button,.btn{font:inherit;font-weight:700;color:var(--ink);background:var(--up);border:0;border-radius:16px;min-height:50px;padding:10px 16px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:transform .12s}
+button:active,.btn:active{transform:scale(.97)}
+button:focus-visible,a:focus-visible{outline:3px solid var(--plan);outline-offset:2px}
 button:disabled{opacity:.5}
-.main{background:var(--red);color:#1c0a06}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;pointer-events:none}
+.main{background:linear-gradient(#ff6f50,#ff4c36);color:#200a05}
 .soft{color:var(--soft)}
+.row{display:flex;gap:10px;margin-bottom:10px}.row>*{flex:1}
 .view{flex:1;min-height:0}
-.page{overflow-y:auto;padding:calc(var(--top) + 20px) 18px 28px;-webkit-overflow-scrolling:touch}
-nav{display:flex;background:var(--bg);padding:6px 10px calc(var(--bot) + 6px);border-top:1px solid #34383b}
-nav button{flex:1;background:none;color:var(--soft);min-height:44px;padding:6px}
-nav button[aria-current=page]{color:var(--ink);background:var(--card)}
-/* conducir */
-#drive{display:flex;flex-direction:column}
-.map{background:#24272a;position:relative;z-index:0}
-#map{flex:1}
-.night .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.5)}
+.page{overflow-y:auto;padding:calc(var(--top) + 24px) 18px 32px}
+nav{display:flex;gap:4px;padding:8px 12px max(var(--bot),8px);background:var(--bg);position:relative;z-index:600}
+nav button{flex:1;flex-direction:column;gap:2px;background:none;color:var(--soft);font-size:13px;font-weight:600;min-height:52px;padding:4px}
+nav button[aria-current=page]{color:var(--red)}
+.map{background:#1b1d22;position:relative;z-index:0}
+.raster .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.85) saturate(.5)}
 .leaflet-container{font:inherit}
-#mapbtns{position:absolute;right:12px;top:calc(var(--top) + 12px);z-index:500;display:grid;gap:8px}
-#mapbtns button{background:#17191bee;font-size:14px}
-#panel{padding:14px 18px;position:relative}
-#msg{background:#3b2621;border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:15px}
-#speed{display:flex;align-items:baseline;gap:8px}
-#kmh{font-size:clamp(64px,22vw,96px);line-height:.95;font-weight:800;font-variant-numeric:tabular-nums}
-.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:8px 0 14px}
-.nums b{display:block;font-size:24px;line-height:1.15;font-variant-numeric:tabular-nums}
-.nums span{font-size:14px;color:var(--soft)}
-.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1}
-#start{width:100%;min-height:64px;font-size:21px}
-#running button{min-height:64px;font-size:19px}
-/* listas */
-.item{display:grid;grid-template-columns:76px minmax(0,1fr);gap:14px;align-items:center;width:100%;text-align:left;margin-bottom:10px;padding:12px;font-weight:400}
-.item svg{width:76px;height:64px}.item b{display:block;font-size:17px}.item span{font-size:15px;color:var(--soft)}
-.idea{background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px}
-.idea button,.idea .btn{background:#363a3e}
-.idea b{font-size:18px}.idea p{color:var(--soft);margin:4px 0 12px}
-.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.chips button{min-height:44px;padding:8px 14px;font-weight:600}
+.leaflet-container .leaflet-control-attribution{background:#141518b0;color:var(--soft);font-size:11px;padding:2px 8px}.leaflet-control-attribution a{color:inherit!important}
+.leaflet-container .leaflet-bottom{margin-bottom:26px}
+.me{width:44px;height:44px;border-radius:50%;background:#ff5a4038;display:grid;place-items:center}
+.me svg{width:28px;height:28px}
+#drive{position:relative;display:flex;flex-direction:column}
+#map{flex:1}
+#gps{position:absolute;left:14px;top:calc(var(--top) + 14px);z-index:500;background:#141518e6;border-radius:99px;min-height:44px;padding:8px 16px;font-size:15px;max-width:calc(100% - 90px)}
+#gps i{width:10px;height:10px;border-radius:50%;background:var(--soft);flex:none}#gps[data-s=ok] i{background:var(--ok)}#gps[data-s=bad] i{background:var(--red)}
+#mapbtns{position:absolute;right:14px;top:calc(var(--top) + 14px);z-index:500;display:grid;gap:10px}
+#mapbtns button{width:50px;height:50px;padding:0;border-radius:50%;background:#141518e6}
+#panel{padding:18px 18px 10px;margin-top:-26px;background:var(--bg);border-radius:26px 26px 0 0;position:relative;z-index:500}
+#msg{background:var(--card);border-radius:14px;padding:12px 14px;margin-bottom:12px;font-size:15px}
+#running>div:first-child{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:center;margin-bottom:12px}
+#gauge{position:relative}#gauge svg{width:100%;display:block}
+#gauge div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-top:6%}
+#arc{transition:stroke-dasharray .5s}
+#kmh{font-size:clamp(52px,17vw,76px);line-height:.95;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.live b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}.live span{font-size:14px;color:var(--soft)}
+.live{display:grid;gap:10px}
+#start{width:100%;min-height:66px;font-size:21px;border-radius:22px}
+#running .row button{min-height:62px;font-size:18px;border-radius:20px}
+#sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0 22px}
+#sum b{display:block;font-size:30px;line-height:1.1;letter-spacing:-.02em}#sum span{color:var(--soft);font-size:14px}
+.trip{display:block;width:100%;padding:0;margin-bottom:14px;text-align:left;background:var(--card);border-radius:22px;overflow:hidden;font-weight:400}
+.trip svg{display:block;width:100%;height:130px;background:#1b1d22}
+.trip div{padding:14px 16px 16px}.trip b{font-size:19px}.trip span{display:block;color:var(--soft);font-size:15px}
+.empty{background:var(--card);border-radius:22px;overflow:hidden;margin-top:14px}.empty div{padding:16px}.empty p{margin:4px 0 0;color:var(--soft)}
+.scene{display:block;width:100%;height:auto}
+.chips{display:flex;gap:8px;overflow-x:auto;margin:0 -18px 12px;padding:2px 18px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
+.chips button{flex:none;min-height:46px;padding:8px 16px;border-radius:99px;font-weight:600;background:var(--card)}
 .chips button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.idea{background:var(--card);border-radius:22px;overflow:hidden;margin-bottom:14px}.idea>div{padding:16px 16px 6px}
+.idea b{font-size:19px}.idea p{color:var(--soft);margin:4px 0 14px}
 #detail{position:fixed;inset:0;background:var(--bg);z-index:1000;overflow-y:auto;padding-bottom:calc(var(--bot) + 24px)}
-#dmap{height:48vh}
-#dbody{padding:18px}
-#close{position:fixed;left:12px;top:calc(var(--top) + 12px);z-index:1100;background:#17191bee}
-#dbody .nums{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:16px 0 20px}#dbody .nums b{font-size:30px}
-#dbody .row{margin-bottom:10px}
-@media(orientation:landscape) and (max-height:520px){#drive{flex-direction:row}#panel{width:46%;overflow-y:auto;padding-top:calc(var(--top) + 14px)}#map{height:100%}#mapbtns{right:auto;left:12px}}
+#dmap{height:50vh}
+#dbody{padding:24px 18px 0;margin-top:-26px;background:var(--bg);border-radius:26px 26px 0 0;position:relative;z-index:500}
+#close{position:fixed;left:14px;top:calc(var(--top) + 14px);z-index:1100;width:50px;height:50px;padding:0;border-radius:50%;background:#141518e6}
+.nums{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 12px;margin:18px 0 22px}
+.nums b{display:block;font-size:32px;line-height:1.1;letter-spacing:-.02em}.nums span{font-size:15px;color:var(--soft)}
+#chart{width:100%;height:110px;display:block;margin-bottom:6px}
+#help{position:fixed;inset:0;z-index:2000;background:#000a;display:flex;align-items:flex-end}
+#help>div{background:var(--card);border-radius:28px 28px 0 0;padding:26px 20px calc(var(--bot) + 20px);width:100%;max-height:92%;overflow-y:auto}
+#help h1{font-size:27px}#help ol{padding-left:22px;margin:0 0 16px}#help li{margin-bottom:8px}#help .main{width:100%;margin-bottom:10px}#nohelp{width:100%}
+@media(orientation:landscape) and (max-height:520px){#drive{flex-direction:row}#panel{width:46%;margin:0;border-radius:0;overflow-y:auto;padding-top:calc(var(--top) + 14px)}#mapbtns{right:calc(46% + 14px)}#kmh{font-size:52px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
-<body class="night">
+<body>
 
 <section id="drive" class="view">
   <div id="map" class="map"></div>
-  <div id="mapbtns"><button id="center">Centrar</button><button id="light">Mapa claro</button><button id="noplan" hidden>Quitar guía</button></div>
+  <button id="gps" data-s="off"><i></i><span id="gpst" role="status">Activar ubicación</span></button>
+  <div id="mapbtns">
+    <button id="center" aria-label="Centrar en mi posición"><svg class="ic" viewBox="0 0 24 24"><path d="M20 4 4 11l7 2 2 7z"/></svg></button>
+    <button id="light" aria-label="Cambiar mapa claro u oscuro"><svg class="ic" viewBox="0 0 24 24"><path d="M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10z"/></svg></button>
+    <button id="noplan" aria-label="Quitar la ruta guía" hidden><svg class="ic" viewBox="0 0 24 24" style="color:var(--plan)"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
   <div id="panel">
     <div id="msg" role="status" hidden></div>
     <div id="running" hidden>
-      <div id="speed"><span id="kmh">0</span><span class="soft">km/h</span></div>
-      <div class="nums"><div><b id="lkm">0,0</b><span>km</span></div><div><b id="lmov">0:00</b><span>conduciendo</span></div><div><b id="lavg">0</b><span>km/h de media</span></div></div>
+      <div>
+        <div id="gauge"><svg viewBox="0 0 120 104" aria-hidden="true"><path d="M23.2 91.8A52 52 0 1 1 96.8 91.8" pathLength="100" fill="none" stroke="#30333a" stroke-width="8" stroke-linecap="round"/><path id="arc" d="M23.2 91.8A52 52 0 1 1 96.8 91.8" pathLength="100" fill="none" stroke="#ff5a40" stroke-width="8" stroke-dasharray="0 200"/></svg><div><span id="kmh">0</span><span class="soft">km/h</span></div></div>
+        <div class="live"><div><b id="lkm">0,0</b><span>km</span></div><div><b id="lmov">0:00</b><span>conduciendo</span></div><div><b id="lavg">0</b><span>km/h de media</span></div></div>
+      </div>
       <div class="row"><button id="pause">Pausar</button><button id="stop" class="main">Terminar</button></div>
     </div>
     <button id="start" class="main">Empezar ruta</button>
@@ -84,31 +109,39 @@ nav button[aria-current=page]{color:var(--ink);background:var(--card)}
 
 <section id="trips" class="view page" hidden>
   <h1>Mis rutas</h1>
-  <p id="totals" class="soft"></p>
+  <div id="sum"></div>
   <div id="list"></div>
   <h2>Copia de seguridad</h2>
   <p class="soft">Las rutas se guardan solo en este iPhone.</p>
-  <div class="row"><button id="backup">Guardar copia</button><button id="restore">Recuperar copia</button></div>
+  <div class="row"><button id="backup">Guardar copia</button><button id="restore">Recuperar</button></div>
   <input id="restorefile" type="file" accept=".json,application/json" hidden>
+  <p class="soft" style="margin-top:24px;font-size:14px">Rutas, versión 2</p>
 </section>
 
 <section id="ideas" class="view page" hidden>
   <h1>¿Dónde vamos?</h1>
-  <p class="soft">Sitios cerca de ti, sacados de OpenStreetMap.</p>
+  <p class="soft">Elige qué te apetece y a qué distancia.</p>
   <div class="chips" id="kinds"></div>
   <div class="chips" id="dists"></div>
-  <button id="surprise" class="main" style="width:100%">Sorpréndeme</button>
+  <button id="surprise" class="main" style="width:100%;min-height:60px;font-size:19px">Sorpréndeme</button>
   <p id="imsg" class="soft" role="status" style="margin-top:12px"></p>
   <div id="places"></div>
   <h2>Rutas por Alicante</h2>
   <div id="routes"></div>
 </section>
 
-<nav id="nav"><button data-v="drive" aria-current="page">Conducir</button><button data-v="trips">Mis rutas</button><button data-v="ideas">Ideas</button></nav>
+<nav id="nav">
+  <button data-v="drive" aria-current="page"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M3.5 10.5 9.6 12M20.5 10.5 14.4 12M12 14.5V21"/></svg>Conducir</button>
+  <button data-v="trips"><svg class="ic" viewBox="0 0 24 24"><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/></svg>Mis rutas</button>
+  <button data-v="ideas"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Ideas</button>
+</nav>
 
-<div id="detail" hidden><button id="close">Volver</button><div id="dmap" class="map"></div><div id="dbody"></div></div>
+<div id="detail" hidden><button id="close" aria-label="Volver"><svg class="ic" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div id="dmap" class="map"></div><div id="dbody"></div></div>
+<div id="help" hidden><div role="dialog" aria-labelledby="helpt"><h1 id="helpt"></h1><div id="helpb"></div><button id="retry" class="main">Volver a probar</button><button id="nohelp">Cerrar</button></div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

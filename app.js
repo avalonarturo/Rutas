@@ -44,11 +44,47 @@ async function store(name, mode, fn) {
 const saveActive = () => trip && store('meta', 'readwrite', s => s.put({trip, pausedAt}, 'active')).catch(() => say('No puedo guardar la ruta: revisa el espacio libre del iPhone.'));
 
 /* ---------- Mapas ---------- */
-const HAS = typeof L !== 'undefined';
+const HAS = typeof L !== 'undefined', GL = HAS && typeof maplibregl !== 'undefined' && !!L.maplibreGL;
+const OFM = 'https://tiles.openfreemap.org';
+let dark = true; try { dark = localStorage.mapa !== 'd'; } catch {}
+const width = (...z) => ['interpolate', ['exponential', 1.5], ['zoom'], ...z];
+const road = (id, cls, color, w, min) => ({id, type: 'line', source: 'o', 'source-layer': 'transportation', minzoom: min, filter: ['in', ['get', 'class'], ['literal', cls]], layout: {'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': color, 'line-width': w}});
+const label = (id, cls, size, color, min, font = 'Noto Sans Regular') => ({id, type: 'symbol', source: 'o', 'source-layer': 'place', minzoom: min, filter: ['in', ['get', 'class'], ['literal', cls]], layout: {'text-field': ['coalesce', ['get', 'name:es'], ['get', 'name']], 'text-font': [font], 'text-size': size, 'text-max-width': 8}, paint: {'text-color': color, 'text-halo-color': '#1b1d22', 'text-halo-width': 1.5}});
+const NIGHT = {version: 8, glyphs: OFM + '/fonts/{fontstack}/{range}.pbf', sources: {o: {type: 'vector', url: OFM + '/planet'}}, layers: [
+  {id: 'bg', type: 'background', paint: {'background-color': '#1b1d22'}},
+  {id: 'wood', type: 'fill', source: 'o', 'source-layer': 'landcover', filter: ['in', ['get', 'class'], ['literal', ['wood', 'grass']]], paint: {'fill-color': '#1d2a26', 'fill-opacity': .8}},
+  {id: 'park', type: 'fill', source: 'o', 'source-layer': 'park', paint: {'fill-color': '#1f302a', 'fill-opacity': .5}},
+  {id: 'town', type: 'fill', source: 'o', 'source-layer': 'landuse', filter: ['in', ['get', 'class'], ['literal', ['residential', 'commercial', 'industrial', 'retail']]], paint: {'fill-color': '#25272e'}},
+  {id: 'water', type: 'fill', source: 'o', 'source-layer': 'water', paint: {'fill-color': '#152f45'}},
+  {id: 'river', type: 'line', source: 'o', 'source-layer': 'waterway', paint: {'line-color': '#1d3f5b', 'line-width': 1}},
+  {id: 'building', type: 'fill', source: 'o', 'source-layer': 'building', minzoom: 14, paint: {'fill-color': '#2c2f37'}},
+  road('small', ['minor', 'service', 'track'], '#3d414b', width(11, .4, 14, 2.5, 18, 16), 11),
+  road('mid', ['secondary', 'tertiary'], '#5a5f6c', width(8, .5, 13, 3, 18, 20), 8),
+  road('big', ['primary', 'trunk'], '#8b8578', width(6, .7, 13, 4, 18, 24), 6),
+  road('moto', ['motorway'], '#c79a6b', width(5, .8, 13, 5, 18, 26), 5),
+  {id: 'border', type: 'line', source: 'o', 'source-layer': 'boundary', filter: ['<=', ['get', 'admin_level'], 4], paint: {'line-color': '#565a66', 'line-dasharray': [3, 3]}},
+  {id: 'street', type: 'symbol', source: 'o', 'source-layer': 'transportation_name', minzoom: 13, layout: {'symbol-placement': 'line', 'text-field': ['coalesce', ['get', 'name'], ['get', 'ref'], ''], 'text-font': ['Noto Sans Regular'], 'text-size': 13}, paint: {'text-color': '#b9bcc6', 'text-halo-color': '#1b1d22', 'text-halo-width': 1.5}},
+  {id: 'ref', type: 'symbol', source: 'o', 'source-layer': 'transportation_name', minzoom: 8, maxzoom: 13, filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary']]], layout: {'symbol-placement': 'line', 'symbol-spacing': 350, 'text-field': ['coalesce', ['get', 'ref'], ''], 'text-rotation-alignment': 'viewport', 'text-font': ['Noto Sans Bold'], 'text-size': 11}, paint: {'text-color': '#e6c39c', 'text-halo-color': '#1b1d22', 'text-halo-width': 2}},
+  label('village', ['village', 'suburb', 'hamlet'], 13, '#aeb2bd', 10), label('town2', ['town'], 15, '#d3d5dc', 8), label('city', ['city'], 19, '#f7f5f1', 5, 'Noto Sans Bold')
+]};
+const maps = [];
+function raster(m) {                                        // plan B si el mapa nítido no carga
+  if (m.base) m.removeLayer(m.base); m.plain = true;
+  m.base = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(m);
+  m.getContainer().classList.toggle('raster', dark);
+}
+function paint(m) {
+  if (!GL || m.plain) return raster(m);
+  if (m.base) m.removeLayer(m.base);
+  try {
+    const b = m.base = L.maplibreGL({style: dark ? NIGHT : OFM + '/styles/liberty', attributionControl: {customAttribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © OpenMapTiles, <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}}).addTo(m), g = b.getMaplibreMap();
+    let ok = false; g.on('sourcedata', e => { if (e.tile) ok = true; }); g.on('error', () => {});
+    setTimeout(() => { if (m.base === b && !ok && navigator.onLine && m.getSize().x) raster(m); }, 9000);
+  } catch { m.base = null; raster(m); }
+}
 const mkMap = id => {
-  const m = L.map(id, {zoomControl: false}).setView([38.4, -0.5], 9);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(m);
-  return m;
+  const m = L.map(id, {zoomControl: false, maxZoom: 18}).setView([38.4, -0.5], 9);
+  m.attributionControl.setPrefix(false); maps.push(m); paint(m); return m;
 };
 function segments(pts) {          // tramos continuos y cortes
   const solid = [], gaps = []; let cur = [];
@@ -56,22 +92,44 @@ function segments(pts) {          // tramos continuos y cortes
   if (cur.length) solid.push(cur);
   return {solid, gaps};
 }
-let map, dmap, dl, me, line, gapLine, planLine, touched = 0;
+let map, dmap, dl, me, glow, line, gapLine, planLine, touched = 0;
 if (HAS) {
   map = mkMap('map');
-  planLine = L.polyline([], {color: '#6fc3ff', weight: 7, opacity: .75}).addTo(map);
+  planLine = L.polyline([], {color: '#6fc3ff', weight: 8, opacity: .8}).addTo(map);
+  glow = L.polyline([], {color: '#ff5a40', weight: 16, opacity: .25}).addTo(map);
   line = L.polyline([], {color: '#ff5a40', weight: 6}).addTo(map);
   gapLine = L.polyline([], {color: '#ff5a40', weight: 4, dashArray: '4 10'}).addTo(map);
-  me = L.circleMarker([0, 0], {radius: 9, color: '#fff', weight: 3, fillColor: '#ff5a40', fillOpacity: 1});
+  me = L.marker([0, 0], {interactive: false, keyboard: false, icon: L.divIcon({className: '', iconSize: [44, 44], html: '<div class="me"><svg viewBox="0 0 28 28"></svg></div>'})});
   map.on('dragstart', () => touched = Date.now());
 }
-function drawLive() { if (!HAS) return; const s = segments(trip ? trip.pts : []); line.setLatLngs(s.solid); gapLine.setLatLngs(s.gaps); }
-function showMe(lat, lon, zoom) { if (!HAS) return; me.setLatLng([lat, lon]).addTo(map); if (Date.now() - touched > 10000) map.setView([lat, lon], zoom || Math.max(map.getZoom(), 15), {animate: true}); }
+function drawLive() { if (!HAS) return; const s = segments(trip ? trip.pts : []); line.setLatLngs(s.solid); glow.setLatLngs(s.solid); gapLine.setLatLngs(s.gaps); }
+function showMe(lat, lon, zoom, head) {
+  if (!HAS) return; me.setLatLng([lat, lon]).addTo(map);
+  const h = Number.isFinite(head);
+  me.getElement().querySelector('svg').innerHTML = h ? `<path transform="rotate(${head} 14 14)" d="M14 2 24 25l-10-5-10 5z" fill="#ff5a40" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>` : '<circle cx="14" cy="14" r="9" fill="#ff5a40" stroke="#fff" stroke-width="3"/>';
+  if (Date.now() - touched > 10000) map.setView([lat, lon], zoom || Math.max(map.getZoom(), 15), {animate: true});
+}
 
 /* ---------- Conducir ---------- */
 let trip = null, pausedAt = 0, watch = null, lock = null, pos = null, lastFix = 0, lastSave = 0;
 const say = m => { $('msg').hidden = !m; $('msg').textContent = m || ''; };
-const GEOERR = e => e.code === 1 ? 'Sin permiso de ubicación. Actívalo en Ajustes > Privacidad y seguridad > Localización > Sitios web de Safari.' : 'Buscando señal GPS…';
+const GEOERR = e => e.code === 1 ? 'No tengo permiso para ver tu ubicación.' : 'No encuentro señal GPS. Prueba al aire libre.';
+const gps = (s, t) => { if ($('gps').dataset.s !== s) $('gps').dataset.s = s; if ($('gpst').textContent !== t) $('gpst').textContent = t; };
+const APP = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+let asked = 0, blocked = false;
+function help(kind) {
+  if (kind === 'no') { blocked = true; gps('bad', 'Ubicación bloqueada'); }
+  $('helpt').textContent = kind === 'no' ? 'El iPhone no me deja ver tu ubicación' : 'El iPhone no responde';
+  $('helpb').innerHTML = `${kind === 'no' ? '' : '<p class="soft">No ha llegado ni el permiso ni la posición. Si te ha salido un aviso, acéptalo. Si no, revisa esto:</p>'}
+  <ol><li>Abre <b>Ajustes > Privacidad y seguridad > Localización</b> y comprueba que está activada.</li><li>En esa misma lista, entra en <b>Sitios web de Safari</b>.</li><li>Elige <b>Al usar la app</b> y activa <b>Ubicación exacta</b>.</li><li>Cierra Rutas del todo, ábrela y toca <b>Volver a probar</b>.</li></ol>
+  ${APP ? `<p><b>¿Sigue igual?</b> Algunas versiones de iOS bloquean la ubicación solo en las apps web instaladas. Abre <b>${esc(location.host + location.pathname)}</b> en Safari y pruébala allí.</p>` : ''}`;
+  $('help').hidden = false;
+}
+function gotFix(acc) { asked = 0; blocked = false; $('help').hidden = true; gps(acc > 60 ? 'bad' : 'ok', acc > 60 ? 'GPS débil' : `GPS, ±${num(acc)} m`); }
+function geoFail(e) { asked = 0; if (e.code === 1) help('no'); else gps('bad', 'Sin señal GPS'); }
+$('nohelp').onclick = () => $('help').hidden = true;
+$('retry').onclick = () => { $('help').hidden = true; if (trip && !pausedAt) { asked = Date.now(); track(); } else $('center').click(); };
+$('gps').onclick = () => blocked ? help('no') : $('center').click();
 async function keepOn() {
   if (!trip || pausedAt || document.visibilityState !== 'visible' || (lock && !lock.released)) return;
   try { lock = await navigator.wakeLock.request('screen'); if (!trip || pausedAt) letOff(); }
@@ -81,16 +139,19 @@ function letOff() { if (lock) lock.release().catch(() => {}); lock = null; }
 function track() {
   if (watch != null) navigator.geolocation.clearWatch(watch);
   watch = navigator.geolocation.watchPosition(g => {
-    const c = g.coords, now = Date.now(); pos = [c.latitude, c.longitude];
+    const c = g.coords, now = Date.now(); pos = [c.latitude, c.longitude]; gotFix(c.accuracy);
     if (!trip || pausedAt) return;
-    if (!addFix(trip, c.latitude, c.longitude, now, c.speed, c.accuracy)) { if (now - lastFix > 8000) say('Señal GPS débil, esperando…'); return; }
-    if ($('msg').textContent.includes('GPS')) say('');
+    if (!addFix(trip, c.latitude, c.longitude, now, c.speed, c.accuracy)) return;
     lastFix = now;
-    const v = c.speed != null && c.speed >= 0 ? c.speed * 3.6 : 0; $('kmh').textContent = num(v < 3 ? 0 : v);
-    showMe(...pos); drawLive(); live();
+    const v = c.speed != null && c.speed >= 0 ? c.speed * 3.6 : 0; speedo(v);
+    showMe(...pos, 0, v > 5 && c.heading >= 0 ? c.heading : NaN); drawLive(); live();
     if (now - lastSave > 10000) { lastSave = now; saveActive(); }
-  }, e => say(GEOERR(e)), {enableHighAccuracy: true, maximumAge: 0, timeout: 30000});
+  }, e => {
+    geoFail(e);
+    if (e.code === 1 && trip && !trip.pts.length) { trip = null; pausedAt = 0; letOff(); navigator.geolocation.clearWatch(watch); watch = null; store('meta', 'readwrite', s => s.delete('active')).catch(() => {}); ui(); }
+  }, {enableHighAccuracy: true, maximumAge: 0, timeout: 30000});
 }
+function speedo(v) { $('kmh').textContent = num(v < 3 ? 0 : v); $('arc').setAttribute('stroke-dasharray', `${Math.min(100, v / 1.4).toFixed(1)} 200`); }
 function live() {
   if (!trip) return;
   $('lkm').textContent = num(trip.dist / 1000, 1); $('lmov').textContent = hms(trip.moving); $('lavg').textContent = num(avg(trip));
@@ -102,12 +163,12 @@ function ui() {
 $('start').onclick = () => {
   if (!navigator.geolocation) return say('Este navegador no tiene GPS.');
   trip = newTrip(Date.now()); pausedAt = 0; lastFix = Date.now(); touched = 0;
-  $('kmh').textContent = '0'; say('Buscando señal GPS…'); track(); keepOn(); drawLive(); ui(); saveActive();
+  speedo(0); say(''); gps('off', 'Buscando GPS…'); asked = Date.now(); track(); keepOn(); drawLive(); ui(); saveActive();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 };
 $('pause').onclick = () => {
   if (pausedAt) { trip.paused += Date.now() - pausedAt; pausedAt = 0; trip.brk = 1; track(); keepOn(); }
-  else { pausedAt = Date.now(); $('kmh').textContent = '0'; letOff(); }
+  else { pausedAt = Date.now(); speedo(0); letOff(); }
   ui(); saveActive();
 };
 $('stop').onclick = async () => {
@@ -129,13 +190,16 @@ async function finish() {
   say(''); drawLive(); ui(); if (t.dist >= 50) open_(t);
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) saveActive(); else if (trip && !pausedAt) { track(); keepOn(); }
+  if (document.hidden) saveActive(); else if (trip && !pausedAt) { track(); keepOn(); } else if (blocked) $('center').click();
 });
-setInterval(() => { if (trip && !pausedAt && Date.now() - lastFix > 15000) { $('kmh').textContent = '–'; say('Sin señal GPS desde hace un rato…'); } }, 5000);
-const locate = () => new Promise((ok, no) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(g => ok(pos = [g.coords.latitude, g.coords.longitude]), no, {enableHighAccuracy: true, timeout: 15000, maximumAge: 60000}) : no({code: 2}));
-$('center').onclick = async () => { touched = 0; try { await locate(); showMe(...pos, 15); } catch (e) { say(GEOERR(e)); } };
-$('light').onclick = () => { const n = document.body.classList.toggle('night'); $('light').textContent = n ? 'Mapa claro' : 'Mapa oscuro'; try { localStorage.mapa = n ? 'n' : 'd'; } catch {} };
-try { if (localStorage.mapa === 'd') $('light').click(); } catch {}
+setInterval(() => { if (trip && !pausedAt && Date.now() - lastFix > 15000) { $('kmh').textContent = '–'; if (!blocked) gps('bad', 'Sin señal GPS'); } if (asked && Date.now() - asked > 14000) { asked = 0; if ($('help').hidden) help('lento'); } }, 3000);
+const locate = () => new Promise((ok, no) => {
+  if (!navigator.geolocation) return no({code: 2});
+  asked = Date.now(); if (!trip) gps('off', 'Buscando GPS…');
+  navigator.geolocation.getCurrentPosition(g => { gotFix(g.coords.accuracy); ok(pos = [g.coords.latitude, g.coords.longitude]); }, e => { geoFail(e); no(e); }, {enableHighAccuracy: true, timeout: 20000, maximumAge: 60000});
+});
+$('center').onclick = async () => { touched = 0; try { await locate(); showMe(...pos, 15); } catch {} };
+$('light').onclick = () => { dark = !dark; maps.forEach(paint); try { localStorage.mapa = dark ? 'n' : 'd'; } catch {} };
 
 /* ---------- Mis rutas ---------- */
 function project(pts, w, h, pad) {
@@ -145,34 +209,53 @@ function project(pts, w, h, pad) {
   return pts.map((p, i) => [(w - dx * s) / 2 + (xs[i] - x0) * s, (h - dy * s) / 2 + (ys[i] - y0) * s]);
 }
 function thumb(t) {
-  const n = Math.max(1, Math.floor(t.pts.length / 80)), p = t.pts.filter((_, i) => i % n === 0 || i === t.pts.length - 1);
-  return `<svg viewBox="0 0 76 64" aria-hidden="true"><polyline fill="none" stroke="#ff5a40" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points="${project(p, 76, 64, 5).map(q => q.map(v => v.toFixed(1)).join()).join(' ')}"/></svg>`;
+  const n = Math.max(1, Math.floor(t.pts.length / 150)), p = project(t.pts.filter((_, i) => i % n === 0 || i === t.pts.length - 1), 360, 130, 20), z = p[p.length - 1], l = p.map(q => q.map(v => v.toFixed(1)).join()).join(' ');
+  return `<svg viewBox="0 0 360 130" aria-hidden="true" fill="none" stroke-linejoin="round" stroke-linecap="round"><polyline stroke="#ff5a40" stroke-opacity=".22" stroke-width="13" points="${l}"/><polyline stroke="#ff5a40" stroke-width="4.5" points="${l}"/><circle cx="${p[0][0]}" cy="${p[0][1]}" r="6" fill="#141518" stroke="#fff" stroke-width="3"/><circle cx="${z[0]}" cy="${z[1]}" r="6" fill="#ff5a40" stroke="#fff" stroke-width="3"/></svg>`;
+}
+let scenes = 0;
+function scene(k) {                                         // paisajes dibujados
+  const g = 'sky' + ++scenes, f = {
+    sierra: '<path fill="#6b3f56" d="M0 96 60 52l40 26 62-54 58 50 44-28 96 58v99H0z"/><path fill="#3d2b45" d="M0 122 70 84l66 30 74-44 70 40 80-26v99H0z"/><path fill="none" stroke="#f7f5f1" stroke-width="3" stroke-dasharray="9 8" d="M150 146c70-8 80-18 40-24s-20-18 40-24"/>',
+    costa: '<path fill="#28506e" d="M0 86h360v99H0z"/><path stroke="#ffb27a" stroke-width="3" stroke-linecap="round" d="M222 96h52M232 105h32M240 114h16"/><path fill="#3d2b45" d="M0 60c50-14 90 6 112 26 24 22 60 26 110 60H0z"/><path fill="none" stroke="#f7f5f1" stroke-width="3" stroke-dasharray="9 8" d="M20 80c50 0 70 30 120 60"/>',
+    valle: '<path fill="#6b3f56" d="M0 60c80-6 110 40 180 50 70-10 110-60 180-54v120H0z"/><path fill="#3d2b45" d="M0 100c70-4 120 20 180 28 60-8 120-34 180-30v90H0z"/><path fill="#f0c9a8" d="M168 116v-14l8-7 8 7v14zM186 118v-9l7-6 7 6v9z"/><path fill="none" stroke="#f7f5f1" stroke-width="3" stroke-dasharray="9 8" d="M60 146c40-14 70-4 110-22"/>'
+  }[k];
+  return `<svg class="scene" viewBox="0 0 360 146" aria-hidden="true"><defs><linearGradient id="${g}" x2="0" y2="1"><stop stop-color="#33305a"/><stop offset=".55" stop-color="#b5536a"/><stop offset="1" stop-color="#ff9a62"/></linearGradient></defs><path fill="url(#${g})" d="M0 0h360v146H0z"/><circle cx="248" cy="${k === 'costa' ? 82 : 62}" r="24" fill="#ffd9a0"/>${f}</svg>`;
 }
 const day = t => new Date(t.start).toLocaleDateString('es-ES', {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'});
 let all = [];
 async function list() {
   all = (await store('trips', 'readonly', s => s.getAll())).sort((a, b) => b.start - a.start);
-  $('totals').textContent = all.length ? `${all.length} ${all.length === 1 ? 'ruta' : 'rutas'}, ${num(all.reduce((s, t) => s + t.dist, 0) / 1000)} km y ${dur(all.reduce((s, t) => s + t.moving, 0))} al volante` : 'Aún no hay ninguna. Cuando termines la primera, aparecerá aquí.';
-  $('list').innerHTML = all.map(t => `<button class="item" data-id="${Number(t.id)}">${thumb(t)}<div><b>${esc(t.name)}</b><span>${day(t)}<br>${num(t.dist / 1000, 1)} km, ${dur(t.moving)}, ${num(avg(t))} km/h</span></div></button>`).join('');
+  const S = f => all.reduce((a, t) => a + t[f], 0), mins = Math.round(S('moving') / 60000);
+  $('sum').innerHTML = all.length ? `<div><b>${all.length}</b><span>${all.length === 1 ? 'ruta' : 'rutas'}</span></div><div><b>${num(S('dist') / 1000)}</b><span>km</span></div><div><b>${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}</b><span>horas al volante</span></div>` : '';
+  $('list').innerHTML = all.map(t => `<button class="trip" data-id="${Number(t.id)}">${thumb(t)}<div><b>${esc(t.name)}</b><span>${day(t)}</span><span>${num(t.dist / 1000, 1)} km, ${dur(t.moving)}, ${num(avg(t))} km/h de media</span></div></button>`).join('') || `<div class="empty">${scene('sierra')}<div><b>Aquí saldrán tus rutas</b><p>Graba la primera desde Conducir.</p></div></div>`;
 }
-$('list').onclick = e => { const b = e.target.closest('.item'); if (b) open_(all.find(t => t.id === +b.dataset.id)); };
+$('list').onclick = e => { const b = e.target.closest('.trip'); if (b) open_(all.find(t => t.id === +b.dataset.id)); };
 let cur = null;
+function chart(t) {                                         // velocidad a lo largo de la ruta
+  const v = []; let T = 0;
+  t.pts.forEach((p, i) => { if (!i || p[3]) return; const q = t.pts[i - 1], dt = (p[2] - q[2]) / 1000; if (dt > 0 && dt < 20) { T += dt; v.push([T, Math.min(250, meters(q, p) / dt * 3.6)]); } });
+  if (v.length < 10) return '';
+  const N = Math.min(60, Math.floor(v.length / 3)), b = Array.from({length: N}, () => []); v.forEach(([x, y]) => b[Math.min(N - 1, Math.floor(x / T * N))].push(y));
+  let last = 0; const m = b.map(a => last = a.length ? a.reduce((x, y) => x + y) / a.length : last), top = Math.max(...m, 20), pts = m.map((y, i) => `${(i / (N - 1) * 360).toFixed(1)},${(104 - y / top * 92).toFixed(1)}`).join(' L');
+  return `<h2>Velocidad durante la ruta</h2><svg id="chart" viewBox="0 0 360 110" preserveAspectRatio="none" role="img" aria-label="Gráfica de velocidad"><path d="M0,110 L${pts} L360,110z" fill="#ff5a40" fill-opacity=".2"/><path d="M${pts}" fill="none" stroke="#ff5a40" stroke-width="3" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg><p class="soft">De la salida a la llegada. Tramo más rápido: ${num(Math.max(...m))} km/h.</p>`;
+}
 function open_(t) {
   cur = t; $('detail').hidden = false; $('detail').scrollTop = 0;
   const total = t.end - t.start - t.paused, hh = ms => new Date(ms).toLocaleTimeString('es-ES', {hour: '2-digit', minute: '2-digit'});
   $('dbody').innerHTML = `<h1>${esc(t.name)}</h1><p class="soft">${day(t)}, de ${hh(t.start)} a ${hh(t.end)}</p>
   <div class="nums"><div><b>${num(t.dist / 1000, 1)} km</b><span>recorrido</span></div><div><b>${num(avg(t))} km/h</b><span>velocidad media</span></div><div><b>${hms(t.moving)}</b><span>conduciendo</span></div><div><b>${hms(total - t.moving)}</b><span>parado</span></div></div>
   ${t.gaps ? `<p class="soft">La línea de puntos marca ${dur(t.gaps)} sin GPS. Esa parte va estimada en línea recta.</p>` : ''}
+  ${chart(t)}
   <div class="row"><button data-a="img" class="main">Compartir imagen</button></div>
   <div class="row"><button data-a="name">Cambiar nombre</button><button data-a="gpx">Exportar GPX</button></div>
   <div class="row"><button data-a="del">Borrar ruta</button></div>`;
   if (!HAS) return;
   if (!dmap) { dmap = mkMap('dmap'); dl = L.layerGroup().addTo(dmap); }
   dl.clearLayers(); const s = segments(t.pts), a = t.pts[0], z = t.pts[t.pts.length - 1];
-  const full = L.polyline(s.solid, {color: '#ff5a40', weight: 6}).addTo(dl); L.polyline(s.gaps, {color: '#ff5a40', weight: 4, dashArray: '4 10'}).addTo(dl);
+  L.polyline(s.solid, {color: '#ff5a40', weight: 16, opacity: .25}).addTo(dl); const full = L.polyline(s.solid, {color: '#ff5a40', weight: 6}).addTo(dl); L.polyline(s.gaps, {color: '#ff5a40', weight: 4, dashArray: '4 10'}).addTo(dl);
   L.circleMarker(a.slice(0, 2), {radius: 8, color: '#fff', weight: 3, fillColor: '#17191b', fillOpacity: 1}).bindTooltip('Salida').addTo(dl);
   L.circleMarker(z.slice(0, 2), {radius: 8, color: '#fff', weight: 3, fillColor: '#ff5a40', fillOpacity: 1}).bindTooltip('Llegada').addTo(dl);
-  dmap.invalidateSize(); dmap.fitBounds(full.getBounds(), {padding: [36, 36], animate: false, maxZoom: 17});
+  dmap.invalidateSize(); dmap.fitBounds(full.getBounds(), {paddingTopLeft: [40, 70], paddingBottomRight: [40, 60], animate: false, maxZoom: 17});
 }
 $('close').onclick = () => { $('detail').hidden = true; list(); };
 $('dbody').onclick = async e => {
@@ -215,12 +298,12 @@ $('restorefile').onchange = async e => {
 const KINDS = [['Miradores', '["tourism"="viewpoint"]'], ['Playas y calas', '["natural"="beach"]'], ['Castillos', '["historic"="castle"]'], ['Puertos de montaña', '["mountain_pass"="yes"]'], ['Cascadas', '["waterway"="waterfall"]'], ['Pueblos', '["place"="village"]']];
 const DISTS = [['Cerca', 3, 20], ['Media tarde', 20, 45], ['Lejos', 45, 80]];
 const ROUTES = [
-  {n: 'Coll de Rates', d: 'Puerto de curvas entre Tàrbena y Parcent, con vistas a la Marina Alta.', p: ["Callosa d'en Sarrià", 'Tàrbena', 'Parcent', 'Xaló']},
-  {n: 'Guadalest y la sierra de Aitana', d: 'Subes por el valle de Guadalest y bajas por el puerto de Tudons hacia Sella.', p: ['El Castell de Guadalest', 'Confrides', 'Alcoleja', 'Sella', 'Villajoyosa']},
-  {n: 'La Carrasqueta', d: 'La carretera antigua de Xixona a Alcoi, por el puerto y no por la autovía.', p: ['Xixona', 'La Torre de les Maçanes', 'Alcoi']},
-  {n: 'Costa de la Marina', d: 'De Altea a Xàbia pegado al mar, pasando por Calp y Moraira.', p: ['Altea', 'Calp', 'Moraira', 'Xàbia']},
-  {n: 'La Vall de Gallinera', d: 'Carretera de valle entre pueblos pequeños. Tramos estrechos, mejor de día.', p: ['Pego', 'Benirrama', 'Benissili', 'Planes']},
-  {n: 'Santa Pola por la costa', d: 'Corta y llana, buena para una vuelta de noche.', p: ['Urbanova, Alicante', 'Los Arenales del Sol, Elche', 'Santa Pola']}
+  {n: 'Coll de Rates', k: 'sierra', d: 'Puerto de curvas entre Tàrbena y Parcent, con vistas a la Marina Alta.', p: ["Callosa d'en Sarrià", 'Tàrbena', 'Parcent', 'Xaló']},
+  {n: 'Guadalest y la sierra de Aitana', k: 'sierra', d: 'Subes por el valle de Guadalest y bajas por el puerto de Tudons hacia Sella.', p: ['El Castell de Guadalest', 'Confrides', 'Alcoleja', 'Sella', 'Villajoyosa']},
+  {n: 'La Carrasqueta', k: 'sierra', d: 'La carretera antigua de Xixona a Alcoi, por el puerto y no por la autovía.', p: ['Xixona', 'La Torre de les Maçanes', 'Alcoi']},
+  {n: 'Costa de la Marina', k: 'costa', d: 'De Altea a Xàbia pegado al mar, pasando por Calp y Moraira.', p: ['Altea', 'Calp', 'Moraira', 'Xàbia']},
+  {n: 'La Vall de Gallinera', k: 'valle', d: 'Carretera de valle entre pueblos pequeños. Tramos estrechos, mejor de día.', p: ['Pego', 'Benirrama', 'Benissili', 'Planes']},
+  {n: 'Santa Pola por la costa', k: 'costa', d: 'Corta y llana, buena para una vuelta de noche.', p: ['Urbanova, Alicante', 'Los Arenales del Sol, Elche', 'Santa Pola']}
 ];
 let kind = 0, dist = 0, found = [], cache = {};
 const chips = (id, arr, get, set) => { const el = $(id), draw = () => el.innerHTML = arr.map((k, i) => `<button data-i="${i}" aria-pressed="${i === get()}">${k[0]}${k.length > 2 ? `, ${k[1]} a ${k[2]} km` : ''}</button>`).join(''); el.onclick = e => { if (e.target.dataset.i) { set(+e.target.dataset.i); draw(); } }; draw(); };
@@ -241,14 +324,14 @@ $('surprise').onclick = async () => {
     found = cache[key].map(e => ({n: e.tags.name, at: e.center ? [e.center.lat, e.center.lon] : [e.lat, e.lon]})).map(p => ({...p, km: meters(at, p.at) / 1000}))
       .filter(p => p.km >= lo && p.km <= hi && !seen.has(p.n) && seen.add(p.n)).map(p => [Math.random(), p]).sort((x, y) => x[0] - y[0]).slice(0, 4).map(x => x[1]);
     m.textContent = found.length ? 'Pulsa otra vez para ver sitios distintos.' : 'No hay nada de ese tipo a esa distancia. Prueba con otra.';
-    $('places').innerHTML = found.map((p, i) => `<div class="idea"><b>${esc(p.n)}</b><p>A ${num(p.km)} km en línea recta</p>${btns('p', i, gmaps([p.at.join()]))}</div>`).join('');
+    $('places').innerHTML = found.map((p, i) => `<div class="idea"><div><b>${esc(p.n)}</b><p>A ${num(p.km)} km en línea recta</p>${btns('p', i, gmaps([p.at.join()]))}</div></div>`).join('');
   } catch (e) { m.textContent = e.code ? GEOERR(e) : 'El buscador de sitios no responde. Inténtalo en un minuto.'; }
   b.disabled = false;
 };
 const gmaps = p => `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(p[p.length - 1])}${p.length > 1 ? '&waypoints=' + encodeURIComponent(p.slice(0, -1).join('|')) : ''}`;
 const btns = (k, i, url) => `<div class="row"><button data-k="${k}" data-i="${i}">Ver aquí</button><a class="btn" target="_blank" rel="noopener" href="${esc(url)}">Google Maps</a></div>`;
 const full = q => q.includes(',') ? q : q + ', Alicante';
-$('routes').innerHTML = ROUTES.map((r, i) => `<div class="idea"><b>${esc(r.n)}</b><p>${esc(r.d)}</p>${btns('r', i, gmaps(r.p.map(full)))}</div>`).join('');
+$('routes').innerHTML = ROUTES.map((r, i) => `<div class="idea">${scene(r.k)}<div><b>${esc(r.n)}</b><p>${esc(r.d)}</p>${btns('r', i, gmaps(r.p.map(full)))}</div></div>`).join('');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function geocode(q) {
   const k = 'geo:' + q; try { if (localStorage[k]) return JSON.parse(localStorage[k]); } catch {}
@@ -271,11 +354,10 @@ $('noplan').onclick = () => { planLine.setLatLngs([]); $('noplan').hidden = true
 /* ---------- Navegación y arranque ---------- */
 function go(v) {
   for (const s of ['drive', 'trips', 'ideas']) $(s).hidden = s !== v;
-  $('mapbtns').hidden = v !== 'drive';
   document.querySelectorAll('nav button').forEach(b => b.dataset.v === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   if (v === 'drive' && HAS) map.invalidateSize(); if (v === 'trips') list();
 }
-$('nav').onclick = e => e.target.dataset.v && go(e.target.dataset.v);
+$('nav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); };
 if (HAS) new ResizeObserver(() => map.invalidateSize()).observe($('map'));
 (async () => {
   try {
@@ -288,5 +370,6 @@ if (HAS) new ResizeObserver(() => map.invalidateSize()).observe($('map'));
   } catch { say('No puedo guardar rutas aquí. ¿Estás en navegación privada?'); }
   if (!HAS) say('El mapa no ha cargado, pero la ruta se graba igual.');
   try { if ((await navigator.permissions.query({name: 'geolocation'})).state === 'granted' && !trip) $('center').click(); } catch {}
+  setInterval(() => { if (trip && !pausedAt) live(); }, 1000);
 })();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
