@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Rutas en coche</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rutas">
+<meta name="theme-color" content="#17191b">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{color-scheme:dark;--bg:#17191b;--card:#24272a;--ink:#f6f5f2;--soft:#b4b7b9;--red:#ff5a40;--plan:#6fc3ff;--top:env(safe-area-inset-top,0px);--bot:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 ui-rounded,-apple-system,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+[hidden]{display:none!important}
+h1{font-size:32px;line-height:1.05;margin:0 0 6px}h2{font-size:20px;margin:28px 0 10px}p{margin:0 0 12px}
+button,.btn{font:inherit;font-weight:700;color:var(--ink);background:var(--card);border:0;border-radius:14px;min-height:48px;padding:10px 16px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid var(--plan);outline-offset:2px}
+button:disabled{opacity:.5}
+.main{background:var(--red);color:#1c0a06}
+.soft{color:var(--soft)}
+.view{flex:1;min-height:0}
+.page{overflow-y:auto;padding:calc(var(--top) + 20px) 18px 28px;-webkit-overflow-scrolling:touch}
+nav{display:flex;background:var(--bg);padding:6px 10px calc(var(--bot) + 6px);border-top:1px solid #34383b}
+nav button{flex:1;background:none;color:var(--soft);min-height:44px;padding:6px}
+nav button[aria-current=page]{color:var(--ink);background:var(--card)}
+/* conducir */
+#drive{display:flex;flex-direction:column}
+.map{background:#24272a;position:relative;z-index:0}
+#map{flex:1}
+.night .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.5)}
+.leaflet-container{font:inherit}
+#mapbtns{position:absolute;right:12px;top:calc(var(--top) + 12px);z-index:500;display:grid;gap:8px}
+#mapbtns button{background:#17191bee;font-size:14px}
+#panel{padding:14px 18px;position:relative}
+#msg{background:#3b2621;border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:15px}
+#speed{display:flex;align-items:baseline;gap:8px}
+#kmh{font-size:clamp(64px,22vw,96px);line-height:.95;font-weight:800;font-variant-numeric:tabular-nums}
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:8px 0 14px}
+.nums b{display:block;font-size:24px;line-height:1.15;font-variant-numeric:tabular-nums}
+.nums span{font-size:14px;color:var(--soft)}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1}
+#start{width:100%;min-height:64px;font-size:21px}
+#running button{min-height:64px;font-size:19px}
+/* listas */
+.item{display:grid;grid-template-columns:76px minmax(0,1fr);gap:14px;align-items:center;width:100%;text-align:left;margin-bottom:10px;padding:12px;font-weight:400}
+.item svg{width:76px;height:64px}.item b{display:block;font-size:17px}.item span{font-size:15px;color:var(--soft)}
+.idea{background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px}
+.idea button,.idea .btn{background:#363a3e}
+.idea b{font-size:18px}.idea p{color:var(--soft);margin:4px 0 12px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.chips button{min-height:44px;padding:8px 14px;font-weight:600}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#detail{position:fixed;inset:0;background:var(--bg);z-index:1000;overflow-y:auto;padding-bottom:calc(var(--bot) + 24px)}
+#dmap{height:48vh}
+#dbody{padding:18px}
+#close{position:fixed;left:12px;top:calc(var(--top) + 12px);z-index:1100;background:#17191bee}
+#dbody .nums{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:16px 0 20px}#dbody .nums b{font-size:30px}
+#dbody .row{margin-bottom:10px}
+@media(orientation:landscape) and (max-height:520px){#drive{flex-direction:row}#panel{width:46%;overflow-y:auto;padding-top:calc(var(--top) + 14px)}#map{height:100%}#mapbtns{right:auto;left:12px}}
+</style>
+</head>
+<body class="night">
+
+<section id="drive" class="view">
+  <div id="map" class="map"></div>
+  <div id="mapbtns"><button id="center">Centrar</button><button id="light">Mapa claro</button><button id="noplan" hidden>Quitar guía</button></div>
+  <div id="panel">
+    <div id="msg" role="status" hidden></div>
+    <div id="running" hidden>
+      <div id="speed"><span id="kmh">0</span><span class="soft">km/h</span></div>
+      <div class="nums"><div><b id="lkm">0,0</b><span>km</span></div><div><b id="lmov">0:00</b><span>conduciendo</span></div><div><b id="lavg">0</b><span>km/h de media</span></div></div>
+      <div class="row"><button id="pause">Pausar</button><button id="stop" class="main">Terminar</button></div>
+    </div>
+    <button id="start" class="main">Empezar ruta</button>
+  </div>
+</section>
+
+<section id="trips" class="view page" hidden>
+  <h1>Mis rutas</h1>
+  <p id="totals" class="soft"></p>
+  <div id="list"></div>
+  <h2>Copia de seguridad</h2>
+  <p class="soft">Las rutas se guardan solo en este iPhone.</p>
+  <div class="row"><button id="backup">Guardar copia</button><button id="restore">Recuperar copia</button></div>
+  <input id="restorefile" type="file" accept=".json,application/json" hidden>
+</section>
+
+<section id="ideas" class="view page" hidden>
+  <h1>¿Dónde vamos?</h1>
+  <p class="soft">Sitios cerca de ti, sacados de OpenStreetMap.</p>
+  <div class="chips" id="kinds"></div>
+  <div class="chips" id="dists"></div>
+  <button id="surprise" class="main" style="width:100%">Sorpréndeme</button>
+  <p id="imsg" class="soft" role="status" style="margin-top:12px"></p>
+  <div id="places"></div>
+  <h2>Rutas por Alicante</h2>
+  <div id="routes"></div>
+</section>
+
+<nav id="nav"><button data-v="drive" aria-current="page">Conducir</button><button data-v="trips">Mis rutas</button><button data-v="ideas">Ideas</button></nav>
+
+<div id="detail" hidden><button id="close">Volver</button><div id="dmap" class="map"></div><div id="dbody"></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
