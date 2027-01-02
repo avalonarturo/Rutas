@@ -224,10 +224,11 @@ function scene(k) {                                         // paisajes dibujado
 const day = t => new Date(t.start).toLocaleDateString('es-ES', {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'});
 let all = [];
 async function list() {
+  await ready;
   all = (await store('trips', 'readonly', s => s.getAll())).sort((a, b) => b.start - a.start);
   const S = f => all.reduce((a, t) => a + t[f], 0), mins = Math.round(S('moving') / 60000);
   $('sum').innerHTML = all.length ? `<div><b>${all.length}</b><span>${all.length === 1 ? 'ruta' : 'rutas'}</span></div><div><b>${num(S('dist') / 1000)}</b><span>km</span></div><div><b>${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}</b><span>horas al volante</span></div>` : '';
-  $('list').innerHTML = all.map(t => `<button class="trip" data-id="${Number(t.id)}">${thumb(t)}<div><b>${esc(t.name)}</b><span>${day(t)}</span><span>${num(t.dist / 1000, 1)} km, ${dur(t.moving)}, ${num(avg(t))} km/h de media</span></div></button>`).join('') || `<div class="empty">${scene('sierra')}<div><b>Aquí saldrán tus rutas</b><p>Graba la primera desde Conducir.</p></div></div>`;
+  $('list').innerHTML = all.map(t => `<button class="trip" data-id="${Number(t.id)}">${thumb(t)}<div><b>${esc(t.name)}</b><span>${day(t)}</span><span>${num(t.dist / 1000, 1)} km, ${dur(t.moving)}, ${num(avg(t))} km/h de media</span>${starText('t:' + t.id)}</div></button>`).join('') || `<div class="empty">${scene('sierra')}<div><b>Aquí saldrán tus rutas</b><p>Graba la primera desde Conducir.</p></div></div>`;
 }
 $('list').onclick = e => { const b = e.target.closest('.trip'); if (b) open_(all.find(t => t.id === +b.dataset.id)); };
 let cur = null;
@@ -245,6 +246,7 @@ function open_(t) {
   $('dbody').innerHTML = `<h1>${esc(t.name)}</h1><p class="soft">${day(t)}, de ${hh(t.start)} a ${hh(t.end)}</p>
   <div class="nums"><div><b>${num(t.dist / 1000, 1)} km</b><span>recorrido</span></div><div><b>${num(avg(t))} km/h</b><span>velocidad media</span></div><div><b>${hms(t.moving)}</b><span>conduciendo</span></div><div><b>${hms(total - t.moving)}</b><span>parado</span></div></div>
   ${t.gaps ? `<p class="soft">La línea de puntos marca ${dur(t.gaps)} sin GPS. Esa parte va estimada en línea recta.</p>` : ''}
+  <h2>¿Qué te pareció?</h2>${jr('t:' + t.id)}
   ${chart(t)}
   <div class="row"><button data-a="img" class="main">Compartir imagen</button></div>
   <div class="row"><button data-a="name">Cambiar nombre</button><button data-a="gpx">Exportar GPX</button></div>
@@ -261,7 +263,7 @@ $('close').onclick = () => { $('detail').hidden = true; list(); };
 $('dbody').onclick = async e => {
   const a = e.target.dataset.a, t = cur;
   if (a === 'name') { const n = prompt('Nombre de la ruta', t.name); if (n && n.trim()) { t.name = n.trim().slice(0, 60); await store('trips', 'readwrite', s => s.put(t)); open_(t); } }
-  if (a === 'del' && confirm('¿Borrar esta ruta? No se puede deshacer.')) { await store('trips', 'readwrite', s => s.delete(t.id)); $('close').click(); }
+  if (a === 'del' && confirm('¿Borrar esta ruta? No se puede deshacer.')) { await store('trips', 'readwrite', s => s.delete(t.id)); delete diary['t:' + t.id]; saveDiary(); $('close').click(); }
   if (a === 'gpx') share(new File([gpx(t)], `ruta-${stamp(t.start)}.gpx`, {type: 'application/gpx+xml'}));
   if (a === 'img') share(picture(t));
 };
@@ -284,26 +286,88 @@ async function share(f) {
   if (navigator.canShare && navigator.canShare({files: [f]})) { try { await navigator.share({files: [f]}); return; } catch (e) { if (e.name === 'AbortError') return; } }
   const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-$('backup').onclick = () => share(new File([JSON.stringify({app: 'rutas', trips: all})], `rutas-copia-${stamp(Date.now())}.json`, {type: 'application/json'}));
+$('backup').onclick = () => share(new File([JSON.stringify({app: 'rutas', trips: all, diario: diary})], `rutas-copia-${stamp(Date.now())}.json`, {type: 'application/json'}));
 $('restore').onclick = () => $('restorefile').click();
 $('restorefile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
     const j = JSON.parse(await f.text()), ok = j.trips.filter(t => ['id', 'start', 'end', 'dist', 'moving', 'paused'].every(k => Number.isFinite(t[k])) && Array.isArray(t.pts) && t.pts.length && t.pts.every(p => Array.isArray(p) && p.length >= 3 && p.every(Number.isFinite)));
-    await store('trips', 'readwrite', s => { ok.forEach(t => s.put({...t, gaps: +t.gaps || 0, name: String(t.name)})); }); await list(); alert(`Rutas recuperadas: ${ok.length}`);
+    await store('trips', 'readwrite', s => { ok.forEach(t => s.put({...t, gaps: +t.gaps || 0, name: String(t.name)})); }); 
+    for (const [id, d] of Object.entries(j.diario || {})) if (/^[rpt]:/.test(id) && d && typeof d === 'object') diary[id] = {n: String(d.n || ''), at: Array.isArray(d.at) && d.at.length === 2 && d.at.every(Number.isFinite) ? d.at : undefined, done: !!d.done, date: +d.date || Date.now(), stars: Math.min(5, Math.max(0, d.stars | 0)), note: String(d.note || '').slice(0, 2000)};
+    await saveDiary(); drawIdeas(); await list(); alert(`Rutas recuperadas: ${ok.length}`);
   } catch { alert('Ese archivo no es una copia de Rutas.'); }
 };
+
+/* ---------- Diario: hecha, estrellas y reseña ---------- */
+let diary = {}; const info = {}, editing = {};
+const ready = store('meta', 'readonly', s => s.get('diario')).then(d => { diary = d || {}; }).catch(() => {});
+const saveDiary = () => store('meta', 'readwrite', s => s.put(diary, 'diario')).catch(() => alert('No he podido guardar el cambio. Revisa el espacio libre del iPhone.'));
+const STAR = '<svg class="ic" viewBox="0 0 24 24"><path d="M12 3l2.800 5.800 6.200.9-4.500 4.400 1.100 6.300L12 17.400l-5.600 3 1.100-6.300L3 9.700l6.200-.9z"/></svg>'.replace(/(\.\d)00/g, '$1');
+const CHECK = '<svg class="ic" viewBox="0 0 24 24" style="stroke-width:3"><path d="M5 12.5l4.500 4.500L19 7.500"/></svg>'.replace(/(\.\d)00/g, '$1');
+const isTrip = id => id.startsWith('t:');
+function jrHTML(id) {
+  const d = diary[id] || {}, open = isTrip(id) || d.done;
+  return (isTrip(id) ? '' : `<button class="tickb" data-j="done" aria-pressed="${!!d.done}">${CHECK}${d.done ? `Hecha el ${new Date(d.date).toLocaleDateString('es-ES', {day: 'numeric', month: 'short', year: 'numeric'})}` : 'Marcar como hecha'}</button>`) + (!open ? '' :
+    `<div class="stars" role="group" aria-label="Tu puntuación">${[1, 2, 3, 4, 5].map(n => `<button data-j="star" data-n="${n}" aria-label="${n} ${n === 1 ? 'estrella' : 'estrellas'}" aria-pressed="${n <= (d.stars || 0)}">${STAR}</button>`).join('')}</div>` +
+    (editing[id] != null ? `<textarea rows="4" maxlength="2000" aria-label="Tu reseña" placeholder="¿Te gustó? ¿Volverías? ¿Dónde aparcaste?">${esc(editing[id])}</textarea><div class="row"><button data-j="cancel">Cancelar</button><button data-j="save" class="main">Guardar reseña</button></div>`
+      : d.note ? `<p class="note">${esc(d.note)}</p><button data-j="edit">Editar reseña</button>` : '<button data-j="edit">Escribir reseña</button>'));
+}
+const jr = id => `<div class="jr" data-id="${esc(id)}">${jrHTML(id)}</div>`;
+function redraw(id) {
+  document.querySelectorAll('.jr').forEach(el => { if (el.dataset.id !== id) return; el.innerHTML = jrHTML(id); const c = el.closest('.idea'); if (c) c.classList.toggle('done', !!(diary[id] && diary[id].done)); });
+}
+document.addEventListener('input', e => { const b = e.target.closest('.jr'); if (b) editing[b.dataset.id] = e.target.value; });
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-j]'); if (!b) return;
+  const id = b.closest('.jr').dataset.id, a = b.dataset.j, d = {...info[id], ...diary[id]};
+  if (a === 'edit') { editing[id] = d.note || ''; redraw(id); const t = document.querySelector(`.jr[data-id="${CSS.escape(id)}"] textarea`); if (t) t.focus(); return; }
+  if (a === 'cancel') { delete editing[id]; return redraw(id); }
+  if (a === 'done') { d.done = !d.done; if (d.done) d.date = Date.now(); delete editing[id]; }
+  if (a === 'star') d.stars = d.stars === +b.dataset.n ? 0 : +b.dataset.n;
+  if (a === 'save') { d.note = (editing[id] || '').trim(); delete editing[id]; }
+  diary[id] = d; saveDiary(); redraw(id); if (a === 'done') { drawVisited(); drawFilter(); }
+});
+const starText = id => { const n = (diary[id] || {}).stars; return n ? `<span class="mini" role="img" aria-label="${n} de 5 estrellas">${STAR.repeat(n)}</span>` : ''; };
+
+/* ---------- Fotos de Wikimedia Commons ---------- */
+const COMMONS = 'https://commons.wikimedia.org/w/api.php?origin=*&action=query&format=json&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiextmetadatafilter=Artist%7CLicenseShortName&iiurlwidth=960';
+async function commons(q) {
+  const j = await (await fetch(COMMONS + q)).json();
+  return Object.values((j.query || {}).pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0)).filter(p => p.imageinfo && p.imageinfo[0].mime === 'image/jpeg').map(p => {
+    const i = p.imageinfo[0], m = i.extmetadata || {}, v = k => m[k] ? new DOMParser().parseFromString(m[k].value, 'text/html').body.textContent.trim().replace(/\s+/g, ' ').slice(0, 50) : '';
+    return {t: p.title.replace(/^File:/, ''), u: i.thumburl, w: i.thumbwidth / i.thumbheight, a: v('Artist') || 'Autor desconocido', l: v('LicenseShortName'), p: i.descriptionurl};
+  });
+}
+let fixed;                                                  // las fotos elegidas de las rutas, en una sola petición
+const routePics = () => fixed = fixed || (async () => {
+  try { const c = JSON.parse(localStorage.fotos3); if (c.length) return c; } catch {}
+  const r = await commons('&titles=' + encodeURIComponent(ROUTES.flatMap(r => r.f).map(f => 'File:' + f).join('|')));
+  try { localStorage.fotos3 = JSON.stringify(r); } catch {} return r;
+})().catch(e => { fixed = null; throw e; });
+const near = {};
+const placePics = at => near[at] = near[at] || commons(`&generator=geosearch&ggscoord=${at.replace(',', '%7C')}&ggsradius=1000&ggsnamespace=6&ggslimit=15`).then(r => r.filter(f => f.w > 1 && f.w < 3).slice(0, 4)).catch(e => { delete near[at]; throw e; });
+const gallery = f => f.map(x => `<figure><img src="${esc(x.u)}" alt="${esc(x.t.replace(/\.\w+$/, ''))}" decoding="async"><figcaption><a href="${esc(x.p)}" target="_blank" rel="noopener">${esc(x.a)}${x.l ? ', ' + esc(x.l) : ''}</a></figcaption></figure>`).join('');
+const seer = new IntersectionObserver(es => es.forEach(async e => {
+  if (!e.isIntersecting) return; const el = e.target; seer.unobserve(el);
+  try {
+    const f = el.dataset.r ? (r => ROUTES[el.dataset.r].f.map(n => r.find(x => x.t === n)).filter(Boolean))(await routePics()) : await placePics(el.dataset.at);
+    if (!f.length) { if (!el.dataset.r) el.remove(); return; }
+    el.innerHTML = gallery(f); el.classList.add('pics');
+    el.querySelectorAll('img').forEach(i => i.onerror = () => { const g = i.closest('figure'); g.remove(); if (!el.children.length) { el.classList.remove('pics'); if (el.dataset.r) el.innerHTML = scene(ROUTES[el.dataset.r].k); } });
+  } catch { if (!el.dataset.r) el.remove(); }
+}), {rootMargin: '300px'});
+const watchPics = box => box.querySelectorAll('[data-pic]').forEach(el => seer.observe(el));
 
 /* ---------- Ideas ---------- */
 const KINDS = [['Miradores', '["tourism"="viewpoint"]'], ['Playas y calas', '["natural"="beach"]'], ['Castillos', '["historic"="castle"]'], ['Puertos de montaña', '["mountain_pass"="yes"]'], ['Cascadas', '["waterway"="waterfall"]'], ['Pueblos', '["place"="village"]']];
 const DISTS = [['Cerca', 3, 20], ['Media tarde', 20, 45], ['Lejos', 45, 80]];
 const ROUTES = [
-  {n: 'Coll de Rates', k: 'sierra', d: 'Puerto de curvas entre Tàrbena y Parcent, con vistas a la Marina Alta.', p: ["Callosa d'en Sarrià", 'Tàrbena', 'Parcent', 'Xaló']},
-  {n: 'Guadalest y la sierra de Aitana', k: 'sierra', d: 'Subes por el valle de Guadalest y bajas por el puerto de Tudons hacia Sella.', p: ['El Castell de Guadalest', 'Confrides', 'Alcoleja', 'Sella', 'Villajoyosa']},
-  {n: 'La Carrasqueta', k: 'sierra', d: 'La carretera antigua de Xixona a Alcoi, por el puerto y no por la autovía.', p: ['Xixona', 'La Torre de les Maçanes', 'Alcoi']},
-  {n: 'Costa de la Marina', k: 'costa', d: 'De Altea a Xàbia pegado al mar, pasando por Calp y Moraira.', p: ['Altea', 'Calp', 'Moraira', 'Xàbia']},
-  {n: 'La Vall de Gallinera', k: 'valle', d: 'Carretera de valle entre pueblos pequeños. Tramos estrechos, mejor de día.', p: ['Pego', 'Benirrama', 'Benissili', 'Planes']},
-  {n: 'Santa Pola por la costa', k: 'costa', d: 'Corta y llana, buena para una vuelta de noche.', p: ['Urbanova, Alicante', 'Los Arenales del Sol, Elche', 'Santa Pola']}
+  {n: 'Coll de Rates', f: ["Coll de Rates.jpg", "Coll de Rates 1.jpg"], k: 'sierra', d: 'Puerto de curvas entre Tàrbena y Parcent, con vistas a la Marina Alta.', p: ["Callosa d'en Sarrià", 'Tàrbena', 'Parcent', 'Xaló']},
+  {n: 'Guadalest y la sierra de Aitana', f: ["Embalse de Guadalest, 2014-04-21.jpg", "Embalse de Guadalest, Alicante, España, 2023-01-21, DD 24.jpg"], k: 'sierra', d: 'Subes por el valle de Guadalest y bajas por el puerto de Tudons hacia Sella.', p: ['El Castell de Guadalest', 'Confrides', 'Alcoleja', 'Sella', 'Villajoyosa']},
+  {n: 'La Carrasqueta', f: ["Port de la Carrasqueta.jpg", "Sierra de la Carrasqueta.jpg"], k: 'sierra', d: 'La carretera antigua de Xixona a Alcoi, por el puerto y no por la autovía.', p: ['Xixona', 'La Torre de les Maçanes', 'Alcoi']},
+  {n: 'Costa de la Marina', f: ["Calpe mit dem Peñón de Ifach - 52300363956.jpg", "Peñón de Ifach, Calpe, España, 2014-07-01, DD 14.JPG", "Altea Balcony (28865056100).jpg"], k: 'costa', d: 'De Altea a Xàbia pegado al mar, pasando por Calp y Moraira.', p: ['Altea', 'Calp', 'Moraira', 'Xàbia']},
+  {n: 'La Vall de Gallinera', f: ["La Vall de Gallinera des de la Foradà.JPG", "Vall de Gallinera.JPG"], k: 'valle', d: 'Carretera de valle entre pueblos pequeños. Tramos estrechos, mejor de día.', p: ['Pego', 'Benirrama', 'Benissili', 'Planes']},
+  {n: 'Santa Pola por la costa', f: ["El faro de Santa Pola - panoramio.jpg", "Faro de Santa Pola.jpg"], k: 'costa', d: 'Corta y llana, buena para una vuelta de noche.', p: ['Urbanova, Alicante', 'Los Arenales del Sol, Elche', 'Santa Pola']}
 ];
 let kind = 0, dist = 0, found = [], cache = {};
 const chips = (id, arr, get, set) => { const el = $(id), draw = () => el.innerHTML = arr.map((k, i) => `<button data-i="${i}" aria-pressed="${i === get()}">${k[0]}${k.length > 2 ? `, ${k[1]} a ${k[2]} km` : ''}</button>`).join(''); el.onclick = e => { if (e.target.dataset.i) { set(+e.target.dataset.i); draw(); } }; draw(); };
@@ -322,16 +386,38 @@ $('surprise').onclick = async () => {
     if (!cache[key]) cache[key] = await overpass(`[out:json][timeout:20];nwr${KINDS[kind][1]}["name"]["access"!~"private|no"](around:${hi * 1000},${at[0]},${at[1]});out tags center 1500;`);
     const seen = new Set();
     found = cache[key].map(e => ({n: e.tags.name, at: e.center ? [e.center.lat, e.center.lon] : [e.lat, e.lon]})).map(p => ({...p, km: meters(at, p.at) / 1000}))
-      .filter(p => p.km >= lo && p.km <= hi && !seen.has(p.n) && seen.add(p.n)).map(p => [Math.random(), p]).sort((x, y) => x[0] - y[0]).slice(0, 4).map(x => x[1]);
+      .filter(p => p.km >= lo && p.km <= hi && !seen.has(p.n) && seen.add(p.n)).map(p => [Math.random() + ((diary[pid(p)] || {}).done ? 1 : 0), p]).sort((x, y) => x[0] - y[0]).slice(0, 4).map(x => x[1]);
     m.textContent = found.length ? 'Pulsa otra vez para ver sitios distintos.' : 'No hay nada de ese tipo a esa distancia. Prueba con otra.';
-    $('places').innerHTML = found.map((p, i) => `<div class="idea"><div><b>${esc(p.n)}</b><p>A ${num(p.km)} km en línea recta</p>${btns('p', i, gmaps([p.at.join()]))}</div></div>`).join('');
+    $('places').innerHTML = found.map((p, i) => placeCard(p, 'p', i, `A ${num(p.km)} km en línea recta`)).join(''); watchPics($('places'));
   } catch (e) { m.textContent = e.code ? GEOERR(e) : 'El buscador de sitios no responde. Inténtalo en un minuto.'; }
   b.disabled = false;
 };
 const gmaps = p => `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(p[p.length - 1])}${p.length > 1 ? '&waypoints=' + encodeURIComponent(p.slice(0, -1).join('|')) : ''}`;
 const btns = (k, i, url) => `<div class="row"><button data-k="${k}" data-i="${i}">Ver aquí</button><a class="btn" target="_blank" rel="noopener" href="${esc(url)}">Google Maps</a></div>`;
 const full = q => q.includes(',') ? q : q + ', Alicante';
-$('routes').innerHTML = ROUTES.map((r, i) => `<div class="idea">${scene(r.k)}<div><b>${esc(r.n)}</b><p>${esc(r.d)}</p>${btns('r', i, gmaps(r.p.map(full)))}</div></div>`).join('');
+const TICK = `<span class="tick">${CHECK}Hecha</span>`;
+const pid = p => `p:${p.n}@${p.at.map(x => x.toFixed(4)).join()}`;
+function placeCard(p, k, i, sub) {
+  const id = pid(p); info[id] = {n: p.n, at: p.at};
+  return `<div class="idea${(diary[id] || {}).done ? ' done' : ''}">${TICK}<div class="ph" data-pic data-at="${esc(p.at.join())}"></div><div><b>${esc(p.n)}</b><p>${sub}</p>${jr(id)}${btns(k, i, gmaps([p.at.join()]))}</div></div>`;
+}
+let visited = [], show = 0;
+function drawVisited() {
+  visited = Object.entries(diary).filter(([id, d]) => id.startsWith('p:') && d.done && Array.isArray(d.at)).map(([, d]) => d).sort((a, b) => b.date - a.date);
+  $('visith').hidden = !visited.length; $('visited').innerHTML = visited.map((p, i) => placeCard(p, 'v', i, 'Ya has estado')).join(''); watchPics($('visited'));
+}
+function drawFilter() {
+  const done = ROUTES.map(r => !!(diary['r:' + r.n] || {}).done), n = done.filter(Boolean).length;
+  $('rcount').textContent = `${n} de ${ROUTES.length} hechas`;
+  $('filter').innerHTML = ['Todas', 'Por hacer', 'Hechas'].map((t, i) => `<button data-i="${i}" aria-pressed="${i === show}">${t}</button>`).join('');
+  [...$('routes').children].forEach((c, i) => c.hidden = show === 1 ? done[i] : show === 2 ? !done[i] : false);
+}
+$('filter').onclick = e => { if (e.target.dataset.i) { show = +e.target.dataset.i; drawFilter(); } };
+function drawIdeas() {
+  $('routes').innerHTML = ROUTES.map((r, i) => { const id = 'r:' + r.n; info[id] = {n: r.n}; return `<div class="idea${(diary[id] || {}).done ? ' done' : ''}">${TICK}<div data-pic data-r="${i}">${scene(r.k)}</div><div><b>${esc(r.n)}</b><p>${esc(r.d)}</p>${jr(id)}${btns('r', i, gmaps(r.p.map(full)))}</div></div>`; }).join('');
+  watchPics($('routes')); drawVisited(); drawFilter();
+}
+ready.then(drawIdeas);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function geocode(q) {
   const k = 'geo:' + q; try { if (localStorage[k]) return JSON.parse(localStorage[k]); } catch {}
@@ -342,10 +428,10 @@ $('ideas').addEventListener('click', async e => {
   const {k, i} = e.target.dataset; if (!k) return;
   const b = e.target; b.disabled = true; b.textContent = 'Calculando…';
   try {
-    const at = await locate(), stops = k === 'p' ? [found[i].at] : []; if (k === 'r') for (const q of ROUTES[i].p) stops.push(await geocode(full(q)));
+    const at = await locate(), pl = k === 'p' ? found[i] : k === 'v' ? visited[i] : null, stops = pl ? [pl.at] : []; if (k === 'r') for (const q of ROUTES[i].p) stops.push(await geocode(full(q)));
     const j = await (await fetch(`https://router.project-osrm.org/route/v1/driving/${[at, ...stops].map(p => p[1].toFixed(5) + ',' + p[0].toFixed(5)).join(';')}?overview=full&geometries=geojson`)).json(), r = j.routes[0];
     planLine.setLatLngs(r.geometry.coordinates.map(c => [c[1], c[0]])); $('noplan').hidden = false; go('drive'); touched = Date.now();
-    map.fitBounds(planLine.getBounds(), {padding: [30, 30]}); say(`${k === 'p' ? found[i].n : ROUTES[i].n}: ${num(r.distance / 1000)} km de ida, ${dur(r.duration * 1000)}. Sigue la línea azul.`);
+    map.fitBounds(planLine.getBounds(), {padding: [30, 30]}); say(`${pl ? pl.n : ROUTES[i].n}: ${num(r.distance / 1000)} km de ida, ${dur(r.duration * 1000)}. Sigue la línea azul.`);
   } catch (x) { $('imsg').textContent = x.code ? GEOERR(x) : 'No he podido calcular la ruta. Prueba con Google Maps.'; $('imsg').scrollIntoView({block: 'center'}); }
   b.disabled = false; b.textContent = 'Ver aquí';
 });

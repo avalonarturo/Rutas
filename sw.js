@@ -1,5 +1,5 @@
 // Guarda la app para que abra sin cobertura. El mapa sí necesita datos.
-const C = 'rutas-2', LIB = 'https://cdn.jsdelivr.net/npm/';
+const C = 'rutas-3', LIB = 'https://cdn.jsdelivr.net/npm/';
 const F = ['./', 'index.html', 'app.js', 'manifest.json', 'icon.png', LIB + 'leaflet@1.9.4/dist/leaflet.js', LIB + 'leaflet@1.9.4/dist/leaflet.css', LIB + 'maplibre-gl@5.6.1/dist/maplibre-gl.js', LIB + 'maplibre-gl@5.6.1/dist/maplibre-gl.css', LIB + '@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(F)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('rutas-') && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
